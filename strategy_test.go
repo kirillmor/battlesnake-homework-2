@@ -1,0 +1,99 @@
+package main
+
+import "testing"
+
+func duelPosition() moveRequest {
+	you := snake{ID: "you", Health: 90, Body: []point{{2, 2}, {2, 1}, {1, 1}}}
+	opponent := snake{ID: "opponent", Health: 90, Body: []point{{4, 2}, {4, 1}, {3, 1}}}
+	return moveRequest{
+		You: you,
+		Board: board{
+			Width: 11, Height: 11,
+			Snakes: []snake{you, opponent},
+			Food:   []point{{3, 2}, {7, 8}},
+		},
+	}
+}
+
+func TestTailCells(t *testing.T) {
+	request := duelPosition()
+	tail := request.You.Body[2]
+	position := newPosition(request)
+	if !position.survives(position.cell(tail), 90) {
+		t.Fatal("the tail should vacate when only one segment occupies it")
+	}
+	request.You.Body = append(request.You.Body, tail)
+	position = newPosition(request)
+	if position.survives(position.cell(tail), 90) {
+		t.Fatal("a stacked tail should still occupy its cell")
+	}
+	request.You.Body = request.You.Body[:3]
+	request.Game.Ruleset.Name = "constrictor"
+	position = newPosition(request)
+	if position.survives(position.cell(tail), 90) {
+		t.Fatal("the tail should not vacate in Constrictor")
+	}
+}
+
+func TestCoiledSnakeAndBorders(t *testing.T) {
+	request := duelPosition()
+	request.You.Body = []point{{0, 0}, {0, 0}, {0, 0}}
+	position := newPosition(request)
+	head := position.cell(request.You.Body[0])
+	if !position.blocked[head] {
+		t.Fatal("a coiled body should still occupy the old head cell")
+	}
+	move := chooseMove(request)
+	if move != "up" && move != "right" {
+		t.Fatalf("move = %q, want a move inside the board", move)
+	}
+}
+
+func TestAvoidsEqualLengthHead(t *testing.T) {
+	if move := chooseMove(duelPosition()); move == "right" {
+		t.Fatal("move enters a contested cell against an equal-length opponent")
+	}
+}
+
+func TestOnlyFoodPreventsStarvation(t *testing.T) {
+	request := duelPosition()
+	request.You.Health = 1
+	request.Board.Food = []point{{2, 3}}
+	if move := chooseMove(request); move != "up" {
+		t.Fatalf("move = %q, want up to reach food", move)
+	}
+}
+
+func TestRoyaleHazards(t *testing.T) {
+	request := duelPosition()
+	request.Game.Map = "royale"
+	request.Board.Hazards = []point{{2, 3}}
+	position := newPosition(request)
+	cell := position.cell(point{2, 3})
+	if got := position.healthAfter(cell, 15); got != 0 {
+		t.Fatalf("health = %d, want 0 after hazard damage", got)
+	}
+	request.Board.Food = append(request.Board.Food, point{2, 3})
+	position = newPosition(request)
+	if got := position.healthAfter(cell, 1); got != 100 {
+		t.Fatalf("health = %d, want 100 after eating in the hazard", got)
+	}
+}
+
+func TestSearchPrefersOpenSpaceToClosedPocket(t *testing.T) {
+	request := duelPosition()
+	request.Board.Width, request.Board.Height = 7, 7
+	request.You.Body = []point{{3, 2}, {3, 1}, {2, 1}, {2, 2}, {2, 3}, {2, 4}, {3, 4}, {4, 4}, {4, 3}, {4, 2}, {4, 1}}
+	request.Board.Snakes = []snake{request.You}
+	request.Board.Food = []point{{3, 3}}
+	// On this turn only the pocket is accessible. On the next layout, the
+	// tail vacates the square to the right, opening the other half of the board.
+	if got := chooseMove(request); got != "up" {
+		t.Fatalf("move = %q, want up in the first layout", got)
+	}
+	request.You.Body = request.You.Body[:10]
+	request.Board.Snakes[0] = request.You
+	if got := chooseMove(request); got != "right" {
+		t.Fatalf("move = %q, want right toward open space", got)
+	}
+}
