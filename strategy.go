@@ -301,5 +301,5 @@ func chooseMove(request moveRequest) string {
 			bestDirection, bestSafety, bestScore = directions[i].name, safety, score
 		}
 	}
-	return bestDirection
+	return chooseDuelMove(request, p, opponents, bestDirection)
 }

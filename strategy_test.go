@@ -97,3 +97,25 @@ func TestSearchPrefersOpenSpaceToClosedPocket(t *testing.T) {
 		t.Fatalf("move = %q, want right toward open space", got)
 	}
 }
+
+func TestDuelTurnsAwayBeforeOpponentCutsOffCorridor(t *testing.T) {
+	// Turn 64 of the Zilverline.com replay, before the shorter snake was driven to the edge.
+	you := snake{ID: "you", Health: 99, Body: []point{{3, 9}, {3, 8}, {3, 7}, {4, 7}, {5, 7}, {6, 7}, {7, 7}}}
+	opponent := snake{ID: "opponent", Health: 97, Body: []point{
+		{4, 6}, {3, 6}, {3, 5}, {3, 4}, {3, 3}, {3, 2}, {3, 1}, {2, 1}, {1, 1}, {0, 1}, {0, 2}, {1, 2}, {2, 2},
+	}}
+	request := moveRequest{
+		Turn: 64,
+		You:  you,
+		Board: board{
+			Width: 11, Height: 11,
+			Snakes: []snake{opponent, you},
+			Food:   []point{{9, 7}},
+		},
+	}
+	request.Game.Ruleset.Name = "standard"
+	request.Game.Map = "standard"
+	if got := chooseMove(request); got != "left" {
+		t.Fatalf("move = %q, want left to turn away from the longer snake", got)
+	}
+}

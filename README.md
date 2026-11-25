@@ -42,6 +42,18 @@ $env:PORT = '8081'
 go test -run '^$' -bench BenchmarkMoveWebhook -cpu 1 -benchmem
 ```
 
+## Сравнение версий в Duels
+
+В Standard 11×11 с двумя оставшимися змейками бот проверяет два следующих хода с возможными ответами соперника. Если поиск исчерпал свой бюджет времени, бот использует уже выбранный ход.
+
+Для серии матчей используйте [Arena CLI v0.1.1](https://github.com/BattlesnakeOfficial/arena/releases/tag/cli-v0.1.1) и Python 3.9 или новее. Соберите опубликованную и новую версии в отдельные исполняемые файлы. В примере указаны 32 номера стартов. Для каждого из них скрипт меняет змейкам стартовые позиции и сравнивает версии друг с другом и с двумя фиксированными соперниками.
+
+```powershell
+python scripts/duel_bench.py --engine .\battlesnake.exe --baseline .\baseline.exe --candidate .\candidate.exe --first-seed 9000 --seeds 32 --report duel-results.json
+```
+
+Скрипт записывает победы, ничьи, поражения и номер старта каждого матча. Матчи, которые достигли лимита в 400 ходов и завершились вничью, он отмечает отдельно.
+
 ## Публикация
 
 Для [Render Web Service](https://render.com/docs/web-services) подключите GitHub-репозиторий, выберите Go, задайте Build Command `go build -trimpath -o snake .`, Start Command `./snake` и Health Check Path `/`. Сервис использует переменную `PORT`, которую задаёт Render. Для рейтинговых игр нужен доступный между матчами HTTPS-адрес.
