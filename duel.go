@@ -6,7 +6,7 @@ const (
 	duelSize         = 11
 	duelCells        = duelSize * duelSize
 	duelInitialDepth = 2
-	duelMaxDepth     = 3
+	duelMaxDepth     = 4
 	duelWin          = 10_000
 	duelTimeBudget   = 45 * time.Millisecond
 )
