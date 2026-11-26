@@ -3,11 +3,12 @@ package main
 import "time"
 
 const (
-	duelSize       = 11
-	duelCells      = duelSize * duelSize
-	duelDepth      = 2
-	duelWin        = 10_000
-	duelTimeBudget = 45 * time.Millisecond
+	duelSize         = 11
+	duelCells        = duelSize * duelSize
+	duelInitialDepth = 2
+	duelMaxDepth     = 3
+	duelWin          = 10_000
+	duelTimeBudget   = 45 * time.Millisecond
 )
 
 type duelSnake struct {
@@ -76,11 +77,14 @@ func chooseDuelMove(request moveRequest, position position, opponents opponentMa
 	if position.survives(target, request.You.Health) && !opponents.danger[target] {
 		avoid = opponents.danger
 	}
-	_, move, complete := search.best(state, duelDepth, preferred, avoid)
-	if !complete || move < 0 {
-		return fallback
+	for depth := duelInitialDepth; depth <= duelMaxDepth; depth++ {
+		_, move, complete := search.best(state, depth, preferred, avoid)
+		if !complete || move < 0 {
+			break
+		}
+		preferred = move
 	}
-	return directions[move].name
+	return directions[preferred].name
 }
 
 func (state duelState) releases() [duelCells]int {
