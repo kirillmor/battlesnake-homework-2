@@ -213,7 +213,6 @@ func newDistances(size int) []int {
 type area struct {
 	cells, territory, exits, safeCells int
 	foodDistance                       int
-	parity                             [2]int
 }
 
 func (p position) measure(start int, enemyDist []int) area {
@@ -226,7 +225,6 @@ func (p position) measure(start int, enemyDist []int) area {
 		cell := queue[i]
 		distance := dist[cell]
 		result.cells++
-		result.parity[distance%2]++
 		if enemyDist[cell] < 0 || distance+1 < enemyDist[cell] {
 			result.territory++
 		}
@@ -250,6 +248,75 @@ func (p position) measure(start int, enemyDist []int) area {
 	return result
 }
 
+func (p position) constrictorRouteBound(start int) int {
+	// The head fills this square permanently, so a path can only use one branch.
+	visited := make([]bool, len(p.blocked))
+	queue := make([]int, len(p.blocked))
+	visited[start] = true
+	best := 1
+	startColor := (start%p.width + start/p.width) % 2
+	for _, first := range p.neighbor[start] {
+		if first < 0 || p.blocked[first] || visited[first] {
+			continue
+		}
+		colors := [2]int{}
+		colors[startColor] = 1
+		queue[0], visited[first] = first, true
+		count := 1
+		for i := 0; i < count; i++ {
+			cell := queue[i]
+			colors[(cell%p.width+cell/p.width)%2]++
+			for _, next := range p.neighbor[cell] {
+				if next >= 0 && !p.blocked[next] && !visited[next] {
+					queue[count], visited[next] = next, true
+					count++
+				}
+			}
+		}
+		// Moves alternate square colors, beginning with the head's color.
+		same, opposite := colors[startColor], colors[1-startColor]
+		bound := 2 * min(same, opposite)
+		if same > opposite {
+			bound++
+		}
+		best = max(best, bound)
+	}
+	return best
+}
+
+func (p position) royaleRefuge(start, health int) (distance, remaining int) {
+	if health <= 0 {
+		return -1, 0
+	}
+	type step struct {
+		cell, health, distance int
+	}
+	bestHealth := make([]int, len(p.blocked))
+	bestHealth[start] = health
+	queue := []step{{cell: start, health: health}}
+	for i := 0; i < len(queue); i++ {
+		current := queue[i]
+		for _, next := range p.neighbor[current.cell] {
+			if next < 0 || p.blocked[next] {
+				continue
+			}
+			if p.food[next] {
+				return current.distance + 1, 100
+			}
+			health := p.healthAfter(next, current.health)
+			if health <= bestHealth[next] {
+				continue
+			}
+			if p.hazards[next] == 0 {
+				return current.distance + 1, health
+			}
+			bestHealth[next] = health
+			queue = append(queue, step{cell: next, health: health, distance: current.distance + 1})
+		}
+	}
+	return -1, 0
+}
+
 func (p position) score(cell int, you snake, o opponentMap) float64 {
 	a := p.measure(cell, o.dist)
 	score := 1.4*float64(a.cells) + 0.8*float64(a.territory) + 3*float64(a.exits)
@@ -260,9 +327,7 @@ func (p position) score(cell int, you snake, o opponentMap) float64 {
 		score -= 80
 	}
 	if p.constrictor {
-		// Each move alternates square color, so a large imbalance shortens any path.
-		pathBound := 2*min(a.parity[0], a.parity[1]) + 1
-		return score - 1.5*float64(max(0, a.cells-pathBound))
+		return score - 1.5*float64(a.cells-p.constrictorRouteBound(cell))
 	}
 	score -= 4 * float64(max(0, len(you.Body)+2-a.cells))
 	if a.foodDistance >= 0 {
@@ -270,8 +335,17 @@ func (p position) score(cell int, you snake, o opponentMap) float64 {
 		score += (15 + 1.3*hunger) / float64(a.foodDistance+1)
 	}
 	if p.royale || p.hazards[cell] > 0 {
-		damage := max(0, you.Health-1-p.healthAfter(cell, you.Health))
+		health := p.healthAfter(cell, you.Health)
+		damage := max(0, you.Health-1-health)
 		score += 0.8*float64(a.safeCells) - 1.2*float64(damage)
+		if p.royale && damage > 0 {
+			distance, refuge := p.royaleRefuge(cell, health)
+			if distance < 0 {
+				score -= 180
+			} else {
+				score -= float64(3*distance + max(0, 35-refuge))
+			}
+		}
 	}
 	return score
 }

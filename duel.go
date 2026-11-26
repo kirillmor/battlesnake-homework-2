@@ -6,9 +6,9 @@ const (
 	duelSize         = 11
 	duelCells        = duelSize * duelSize
 	duelInitialDepth = 2
-	duelMaxDepth     = 4
+	duelMaxDepth     = 6
 	duelWin          = 10_000
-	duelTimeBudget   = 45 * time.Millisecond
+	duelTimeBudget   = 30 * time.Millisecond
 )
 
 type duelSnake struct {
@@ -19,11 +19,6 @@ type duelSnake struct {
 type duelState struct {
 	snakes [2]duelSnake
 	food   [duelCells]bool
-}
-
-type duelMove struct {
-	direction int
-	next      duelSnake
 }
 
 type duelSearch struct {
@@ -78,7 +73,7 @@ func chooseDuelMove(request moveRequest, position position, opponents opponentMa
 		avoid = opponents.danger
 	}
 	for depth := duelInitialDepth; depth <= duelMaxDepth; depth++ {
-		_, move, complete := search.best(state, depth, preferred, avoid)
+		_, move, complete := search.best(state, depth, preferred, avoid, -2*duelWin, 2*duelWin)
 		if !complete || move < 0 {
 			break
 		}
@@ -98,78 +93,86 @@ func (state duelState) releases() [duelCells]int {
 	return turns
 }
 
-func (search duelSearch) moves(state duelState, releases *[duelCells]int, player, preferred int) []duelMove {
+func (search duelSearch) moves(state duelState, releases *[duelCells]int, player, preferred int) (options [4]int, count int) {
 	snake := state.snakes[player]
 	neighbors := search.neighbors[snake.body[0]]
-	options := make([]duelMove, 0, 4)
 	for offset := range directions {
 		direction := (preferred + offset) % len(directions)
 		cell := neighbors[direction]
-		if cell < 0 || releases[cell] > 1 {
+		if cell < 0 || releases[cell] > 1 || (snake.health <= 1 && !state.food[cell]) {
 			continue
 		}
-		eats := state.food[cell]
-		if !eats && snake.health <= 1 {
-			continue
-		}
-		length, health := len(snake.body), snake.health-1
-		if eats {
-			length, health = length+1, 100
-		}
-		body := make([]int, length)
-		body[0] = cell
-		copy(body[1:], snake.body[:len(snake.body)-1])
-		if eats {
-			body[length-1] = body[length-2]
-		}
-		options = append(options, duelMove{direction: direction, next: duelSnake{body: body, health: health}})
+		options[count] = direction
+		count++
 	}
-	return options
+	return options, count
 }
 
-func (search duelSearch) best(state duelState, depth, preferred int, avoid []bool) (score, move int, complete bool) {
+func (search duelSearch) advance(state duelState, player, direction int, body []int) duelSnake {
+	snake := state.snakes[player]
+	cell := search.neighbors[snake.body[0]][direction]
+	length, health := len(snake.body), snake.health-1
+	body[0] = cell
+	copy(body[1:length], snake.body[:length-1])
+	if state.food[cell] {
+		body[length] = body[length-1]
+		length++
+		health = 100
+	}
+	return duelSnake{body: body[:length], health: health}
+}
+
+func (search duelSearch) best(state duelState, depth, preferred int, avoid []bool, alpha, beta int) (score, move int, complete bool) {
 	if time.Now().After(search.deadline) {
 		return 0, -1, false
 	}
 	releases := state.releases()
-	ourMoves := search.moves(state, &releases, 0, preferred)
-	theirMoves := search.moves(state, &releases, 1, 0)
+	ourMoves, ourCount := search.moves(state, &releases, 0, preferred)
+	theirMoves, theirCount := search.moves(state, &releases, 1, 0)
 	switch {
-	case len(ourMoves) == 0 && len(theirMoves) == 0:
+	case ourCount == 0 && theirCount == 0:
 		return 0, -1, true
-	case len(ourMoves) == 0:
+	case ourCount == 0:
 		return -duelWin - depth, -1, true
-	case len(theirMoves) == 0:
-		return duelWin + depth, ourMoves[0].direction, true
+	case theirCount == 0:
+		return duelWin + depth, ourMoves[0], true
 	}
 	if depth == 0 {
-		return search.evaluate(state, &releases, ourMoves, theirMoves), -1, true
+		return search.evaluate(state, &releases, ourCount, theirCount), -1, true
 	}
 
 	bestScore, bestMove := -2*duelWin, -1
-	for _, ours := range ourMoves {
-		if avoid != nil && avoid[ours.next.body[0]] {
+	// A child only borrows these buffers while it is being evaluated.
+	var ourBody, theirBody [duelCells + duelMaxDepth + 2]int
+	for _, direction := range ourMoves[:ourCount] {
+		ourCell := search.neighbors[state.snakes[0].body[0]][direction]
+		if avoid != nil && avoid[ourCell] {
 			continue
 		}
+		ours := search.advance(state, 0, direction, ourBody[:])
 		worst := 2 * duelWin
-		for _, theirs := range theirMoves {
-			outcome, finished := search.reply(state, ours.next, theirs.next, depth)
+		for _, reply := range theirMoves[:theirCount] {
+			theirs := search.advance(state, 1, reply, theirBody[:])
+			outcome, finished := search.reply(state, ours, theirs, depth, max(alpha, bestScore), min(beta, worst))
 			if !finished {
 				return 0, -1, false
 			}
 			worst = min(worst, outcome)
-			if worst <= bestScore {
+			if worst <= max(alpha, bestScore) {
 				break
 			}
 		}
 		if worst > bestScore {
-			bestScore, bestMove = worst, ours.direction
+			bestScore, bestMove = worst, direction
+		}
+		if bestScore >= beta {
+			break
 		}
 	}
 	return bestScore, bestMove, true
 }
 
-func (search duelSearch) reply(state duelState, ours, theirs duelSnake, depth int) (int, bool) {
+func (search duelSearch) reply(state duelState, ours, theirs duelSnake, depth, alpha, beta int) (int, bool) {
 	ourHead, theirHead := ours.body[0], theirs.body[0]
 	if ourHead == theirHead {
 		switch {
@@ -184,7 +187,7 @@ func (search duelSearch) reply(state duelState, ours, theirs duelSnake, depth in
 	// Project only food already on the board. Future spawn positions are unknown.
 	state.food[ourHead], state.food[theirHead] = false, false
 	state.snakes = [2]duelSnake{ours, theirs}
-	score, _, complete := search.best(state, depth-1, 0, nil)
+	score, _, complete := search.best(state, depth-1, 0, nil, alpha, beta)
 	return score, complete
 }
 
@@ -211,7 +214,7 @@ func (search duelSearch) arrivals(snake duelSnake, releases *[duelCells]int) [du
 	return distance
 }
 
-func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, ourMoves, theirMoves []duelMove) int {
+func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, ourCount, theirCount int) int {
 	ours, theirs := state.snakes[0], state.snakes[1]
 	ourDistance := search.arrivals(ours, releases)
 	theirDistance := search.arrivals(theirs, releases)
@@ -247,7 +250,7 @@ func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, our
 	}
 
 	score := 2*(territory[0]-territory[1]) + 13*max(-8, min(8, lengthDifference))
-	score += 4*(len(ourMoves)-len(theirMoves)) + (ours.health-theirs.health)/8
+	score += 4*(ourCount-theirCount) + (ours.health-theirs.health)/8
 	for player, snake := range state.snakes {
 		room := reach[player] - len(snake.body)
 		value := 5 * min(0, room-3)

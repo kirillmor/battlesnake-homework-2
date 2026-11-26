@@ -80,6 +80,22 @@ func TestRoyaleHazards(t *testing.T) {
 	}
 }
 
+func TestRoyaleRefugeAccountsForDamageBeforeFood(t *testing.T) {
+	p := newPosition(moveRequest{Board: board{
+		Width:   3,
+		Height:  1,
+		Hazards: []point{{0, 0}, {1, 0}},
+		Food:    []point{{2, 0}},
+	}})
+	start := p.cell(point{0, 0})
+	if distance, _ := p.royaleRefuge(start, 15); distance != -1 {
+		t.Fatalf("refuge distance = %d, want unreachable with 15 health", distance)
+	}
+	if distance, remaining := p.royaleRefuge(start, 16); distance != 2 || remaining != 100 {
+		t.Fatalf("refuge = (%d, %d), want (2, 100) after reaching food", distance, remaining)
+	}
+}
+
 func TestSearchPrefersOpenSpaceToClosedPocket(t *testing.T) {
 	request := duelPosition()
 	request.Board.Width, request.Board.Height = 7, 7
@@ -95,6 +111,13 @@ func TestSearchPrefersOpenSpaceToClosedPocket(t *testing.T) {
 	request.Board.Snakes[0] = request.You
 	if got := chooseMove(request); got != "right" {
 		t.Fatalf("move = %q, want right toward open space", got)
+	}
+}
+
+func TestConstrictorCannotReturnThroughTheHead(t *testing.T) {
+	p := newPosition(moveRequest{Board: board{Width: 5, Height: 1}})
+	if got := p.constrictorRouteBound(p.cell(point{2, 0})); got != 3 {
+		t.Fatalf("route bound = %d, want 3 squares in one branch", got)
 	}
 }
 
