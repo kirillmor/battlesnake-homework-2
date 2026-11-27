@@ -22,16 +22,19 @@ type duelState struct {
 }
 
 type duelSearch struct {
-	neighbors [][4]int
-	deadline  time.Time
+	neighbors    [][4]int
+	deadline     time.Time
+	hazards      []int
+	hazardDamage int
 }
 
 func chooseDuelMove(request moveRequest, position position, opponents opponentMap, fallback string) string {
 	mode := request.Game.Ruleset.Name
 	gameMap := request.Game.Map
+	standard := len(request.Board.Hazards) == 0 &&
+		(mode == "" || mode == "standard") && (gameMap == "" || gameMap == "standard")
 	if position.width != duelSize || position.height != duelSize ||
-		len(request.Board.Snakes) != 2 || len(request.Board.Hazards) != 0 ||
-		(mode != "" && mode != "standard") || (gameMap != "" && gameMap != "standard") {
+		len(request.Board.Snakes) != 2 || (!standard && !position.royale) {
 		return fallback
 	}
 
@@ -67,12 +70,17 @@ func chooseDuelMove(request moveRequest, position position, opponents opponentMa
 		}
 	}
 	search := duelSearch{neighbors: position.neighbor, deadline: time.Now().Add(duelTimeBudget)}
+	maxDepth := duelMaxDepth
+	if position.royale {
+		search.hazards, search.hazardDamage = position.hazards, position.hazardDamage
+		maxDepth = 4
+	}
 	var avoid []bool
 	target := position.neighbor[state.snakes[0].body[0]][preferred]
 	if position.survives(target, request.You.Health) && !opponents.danger[target] {
 		avoid = opponents.danger
 	}
-	for depth := duelInitialDepth; depth <= duelMaxDepth; depth++ {
+	for depth := duelInitialDepth; depth <= maxDepth; depth++ {
 		_, move, complete := search.best(state, depth, preferred, avoid, -2*duelWin, 2*duelWin)
 		if !complete || move < 0 {
 			break
@@ -99,7 +107,7 @@ func (search duelSearch) moves(state duelState, releases *[duelCells]int, player
 	for offset := range directions {
 		direction := (preferred + offset) % len(directions)
 		cell := neighbors[direction]
-		if cell < 0 || releases[cell] > 1 || (snake.health <= 1 && !state.food[cell]) {
+		if cell < 0 || releases[cell] > 1 || (snake.health <= search.moveCost(cell) && !state.food[cell]) {
 			continue
 		}
 		options[count] = direction
@@ -111,7 +119,7 @@ func (search duelSearch) moves(state duelState, releases *[duelCells]int, player
 func (search duelSearch) advance(state duelState, player, direction int, body []int) duelSnake {
 	snake := state.snakes[player]
 	cell := search.neighbors[snake.body[0]][direction]
-	length, health := len(snake.body), snake.health-1
+	length, health := len(snake.body), snake.health-search.moveCost(cell)
 	body[0] = cell
 	copy(body[1:length], snake.body[:length-1])
 	if state.food[cell] {
@@ -216,8 +224,12 @@ func (search duelSearch) arrivals(snake duelSnake, releases *[duelCells]int) [du
 
 func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, ourCount, theirCount int) int {
 	ours, theirs := state.snakes[0], state.snakes[1]
-	ourDistance := search.arrivals(ours, releases)
-	theirDistance := search.arrivals(theirs, releases)
+	var ourDistance, theirDistance [duelCells]int
+	if search.hazards == nil {
+		ourDistance, theirDistance = search.arrivals(ours, releases), search.arrivals(theirs, releases)
+	} else {
+		ourDistance, theirDistance = search.royaleArrivals(ours, &state.food, releases), search.royaleArrivals(theirs, &state.food, releases)
+	}
 	lengthDifference := len(ours.body) - len(theirs.body)
 	var territory, reach, foodDistance [2]int
 	for cell, us := range ourDistance {
@@ -267,4 +279,39 @@ func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, our
 		}
 	}
 	return score
+}
+
+func (search duelSearch) moveCost(cell int) int {
+	if search.hazards == nil {
+		return 1
+	}
+	return 1 + search.hazards[cell]*search.hazardDamage
+}
+
+// Track whether the shortest route can be paid for with the snake's health.
+func (search duelSearch) royaleArrivals(snake duelSnake, food *[duelCells]bool, releases *[duelCells]int) [duelCells]int {
+	var distance, health, queue [duelCells]int
+	head := snake.body[0]
+	queue[0], distance[head], health[head] = head, 1, snake.health
+	count := 1
+	for front := 0; front < count; front++ {
+		cell := queue[front]
+		step := distance[cell]
+		for _, next := range search.neighbors[cell] {
+			if next < 0 || distance[next] != 0 || releases[next] > step {
+				continue
+			}
+			remaining := health[cell] - search.moveCost(next)
+			if food[next] {
+				remaining = 100
+			}
+			if remaining <= 0 {
+				continue
+			}
+			distance[next], health[next] = step+1, remaining
+			queue[count] = next
+			count++
+		}
+	}
+	return distance
 }

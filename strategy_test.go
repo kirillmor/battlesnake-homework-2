@@ -96,6 +96,28 @@ func TestRoyaleRefugeAccountsForDamageBeforeFood(t *testing.T) {
 	}
 }
 
+func TestRoyaleDuelCanEatInAnOtherwiseLethalHazard(t *testing.T) {
+	p := newPosition(moveRequest{Board: board{Width: duelSize, Height: duelSize, Hazards: []point{{0, 1}}}})
+	search := duelSearch{neighbors: p.neighbor, hazards: p.hazards, hazardDamage: p.hazardDamage}
+	start, right, hazard := p.cell(point{0, 0}), p.cell(point{1, 0}), p.cell(point{0, 1})
+	var state duelState
+	state.snakes[0] = duelSnake{body: []int{start, right, right}, health: 15}
+	releases := state.releases()
+	if _, count := search.moves(state, &releases, 0, 0); count != 0 {
+		t.Fatalf("legal moves = %d, want 0 without food", count)
+	}
+	state.food[hazard] = true
+	options, count := search.moves(state, &releases, 0, 0)
+	if count != 1 {
+		t.Fatalf("legal moves = %d, want 1 with food in the hazard", count)
+	}
+	var body [4]int
+	next := search.advance(state, 0, options[0], body[:])
+	if next.body[0] != hazard || next.health != 100 || len(next.body) != len(body) {
+		t.Fatalf("move into food = %+v, want to reach the hazard, heal, and grow", next)
+	}
+}
+
 func TestSearchPrefersOpenSpaceToClosedPocket(t *testing.T) {
 	request := duelPosition()
 	request.Board.Width, request.Board.Height = 7, 7
