@@ -143,6 +143,39 @@ func TestConstrictorCannotReturnThroughTheHead(t *testing.T) {
 	}
 }
 
+func TestBoardNeighborsDoNotWrapAtTheEdge(t *testing.T) {
+	for _, tt := range []struct {
+		cell int
+		want []int
+	}{
+		{63, []int{52, 62, 64, 74}},
+		{65, []int{54, 64, 76}},
+		{66, []int{55, 67, 77}},
+	} {
+		var origin, expected boardSquares
+		origin.add(tt.cell)
+		for _, neighbor := range tt.want {
+			expected.add(neighbor)
+		}
+		if got := origin.adjacent().and(duelBoard); got != expected {
+			t.Errorf("neighbors of %d = %v, want %v", tt.cell, got, expected)
+		}
+	}
+}
+
+func TestConstrictorSimulationRemovesBothBodiesOnTie(t *testing.T) {
+	state := constrictorRollout{heads: [4]int{0, 2, 22, -1}, lengths: [4]int{3, 3, 3, 0}}
+	for player, head := range state.heads[:3] {
+		state.bodies[player].add(head)
+	}
+	next, alive, _ := state.step([4]int{1, 1, 23, -1})
+	occupied := next.occupied()
+	if alive != 1 || next.heads[0] != -1 || next.heads[1] != -1 ||
+		occupied.count() != 2 || !occupied.has(22) || !occupied.has(23) {
+		t.Fatalf("after the tie, got heads %v and occupied cells %v", next.heads, occupied)
+	}
+}
+
 func TestDuelTurnsAwayBeforeOpponentCutsOffCorridor(t *testing.T) {
 	// Turn 64 of the Zilverline.com replay, before the shorter snake was driven to the edge.
 	you := snake{ID: "you", Health: 99, Body: []point{{3, 9}, {3, 8}, {3, 7}, {4, 7}, {5, 7}, {6, 7}, {7, 7}}}

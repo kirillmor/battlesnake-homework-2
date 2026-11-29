@@ -60,6 +60,7 @@ var directions = [...]direction{
 type position struct {
 	width, height       int
 	constrictor, royale bool
+	standardGroup       bool
 	hazardDamage        int
 	blocked             []bool
 	food                []bool
@@ -82,15 +83,18 @@ func newPosition(request moveRequest) position {
 	size := b.Width * b.Height
 	mode := strings.ToLower(request.Game.Ruleset.Name)
 	gameMap := strings.ToLower(request.Game.Map)
+	standardGroup := len(b.Snakes) > 2 &&
+		(mode == "" || mode == "standard") && (gameMap == "" || gameMap == "standard")
 	p := position{
-		width:       b.Width,
-		height:      b.Height,
-		constrictor: mode == "constrictor" || gameMap == "constrictor",
-		royale:      mode == "royale" || gameMap == "royale",
-		blocked:     make([]bool, size),
-		food:        make([]bool, size),
-		hazards:     make([]int, size),
-		neighbor:    make([][4]int, size),
+		width:         b.Width,
+		height:        b.Height,
+		constrictor:   mode == "constrictor" || gameMap == "constrictor",
+		royale:        mode == "royale" || gameMap == "royale",
+		standardGroup: standardGroup,
+		blocked:       make([]bool, size),
+		food:          make([]bool, size),
+		hazards:       make([]int, size),
+		neighbor:      make([][4]int, size),
 	}
 	p.hazardDamage = 14
 	if damage := request.Game.Ruleset.Settings.HazardDamagePerTurn; damage != nil {
@@ -332,7 +336,14 @@ func (p position) score(cell int, you snake, o opponentMap) float64 {
 	score -= 4 * float64(max(0, len(you.Body)+2-a.cells))
 	if a.foodDistance >= 0 {
 		hunger := float64(max(0, 65-you.Health))
-		score += (15 + 1.3*hunger) / float64(a.foodDistance+1)
+		foodValue := 15 + 1.3*hunger
+		if p.standardGroup {
+			foodValue += 4 * float64(max(0, 12-len(you.Body)))
+			if a.foodDistance == 0 {
+				foodValue += 18
+			}
+		}
+		score += foodValue / float64(a.foodDistance+1)
 	}
 	if p.royale || p.hazards[cell] > 0 {
 		health := p.healthAfter(cell, you.Health)
@@ -374,6 +385,9 @@ func chooseMove(request moveRequest) string {
 		if safety > bestSafety || (safety == bestSafety && score > bestScore) {
 			bestDirection, bestSafety, bestScore = directions[i].name, safety, score
 		}
+	}
+	if p.constrictor {
+		return chooseConstrictorRollout(request, p, opponents, bestDirection)
 	}
 	return chooseDuelMove(request, p, opponents, bestDirection)
 }

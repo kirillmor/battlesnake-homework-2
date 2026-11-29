@@ -6,7 +6,7 @@ const (
 	duelSize         = 11
 	duelCells        = duelSize * duelSize
 	duelInitialDepth = 2
-	duelMaxDepth     = 6
+	duelMaxDepth     = 10
 	duelWin          = 10_000
 	duelTimeBudget   = 30 * time.Millisecond
 )
@@ -199,37 +199,14 @@ func (search duelSearch) reply(state duelState, ours, theirs duelSnake, depth, a
 	return score, complete
 }
 
-func (search duelSearch) arrivals(snake duelSnake, releases *[duelCells]int) [duelCells]int {
-	// Distances are offset by one so zero means the cell is still unreachable.
-	var distance, queue [duelCells]int
-	head := snake.body[0]
-	queue[0], distance[head] = head, 1
-	count := 1
-	for front := 0; front < count; front++ {
-		cell := queue[front]
-		step := distance[cell]
-		if step > snake.health {
-			continue
-		}
-		for _, next := range search.neighbors[cell] {
-			if next >= 0 && distance[next] == 0 && releases[next] <= step {
-				distance[next] = step + 1
-				queue[count] = next
-				count++
-			}
-		}
-	}
-	return distance
+func (search duelSearch) evaluateRoyale(state duelState, releases *[duelCells]int, ourCount, theirCount int) int {
+	ourDistance := search.royaleArrivals(state.snakes[0], &state.food, releases)
+	theirDistance := search.royaleArrivals(state.snakes[1], &state.food, releases)
+	return duelScoreFromArrivals(state, &ourDistance, &theirDistance, ourCount, theirCount)
 }
 
-func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, ourCount, theirCount int) int {
+func duelScoreFromArrivals(state duelState, ourDistance, theirDistance *[duelCells]int, ourCount, theirCount int) int {
 	ours, theirs := state.snakes[0], state.snakes[1]
-	var ourDistance, theirDistance [duelCells]int
-	if search.hazards == nil {
-		ourDistance, theirDistance = search.arrivals(ours, releases), search.arrivals(theirs, releases)
-	} else {
-		ourDistance, theirDistance = search.royaleArrivals(ours, &state.food, releases), search.royaleArrivals(theirs, &state.food, releases)
-	}
 	lengthDifference := len(ours.body) - len(theirs.body)
 	var territory, reach, foodDistance [2]int
 	for cell, us := range ourDistance {
@@ -261,6 +238,12 @@ func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, our
 		}
 	}
 
+	return duelAreaScore(state, territory, reach, foodDistance, ourCount, theirCount)
+}
+
+func duelAreaScore(state duelState, territory, reach, foodDistance [2]int, ourCount, theirCount int) int {
+	ours, theirs := state.snakes[0], state.snakes[1]
+	lengthDifference := len(ours.body) - len(theirs.body)
 	score := 2*(territory[0]-territory[1]) + 13*max(-8, min(8, lengthDifference))
 	score += 4*(ourCount-theirCount) + (ours.health-theirs.health)/8
 	for player, snake := range state.snakes {
