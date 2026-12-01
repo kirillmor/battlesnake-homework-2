@@ -106,7 +106,7 @@ func TestRoyaleDuelCanEatInAnOtherwiseLethalHazard(t *testing.T) {
 	if _, count := search.moves(state, &releases, 0, 0); count != 0 {
 		t.Fatalf("legal moves = %d, want 0 without food", count)
 	}
-	state.food[hazard] = true
+	state.food.add(hazard)
 	options, count := search.moves(state, &releases, 0, 0)
 	if count != 1 {
 		t.Fatalf("legal moves = %d, want 1 with food in the hazard", count)

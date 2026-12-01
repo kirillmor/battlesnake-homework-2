@@ -58,3 +58,11 @@ func (b boardSquares) adjacent() boardSquares {
 	south := boardSquares{b.low>>duelSize | b.high<<(64-duelSize), b.high >> duelSize}
 	return west.or(east).or(north).or(south)
 }
+
+func (b *boardSquares) remove(cell int) {
+	if cell < 64 {
+		b.low &^= uint64(1) << cell
+	} else {
+		b.high &^= uint64(1) << (cell - 64)
+	}
+}

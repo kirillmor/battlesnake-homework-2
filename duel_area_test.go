@@ -23,37 +23,65 @@ func TestPackedScoreMatchesReference(t *testing.T) {
 			continue
 		}
 		for i := 0; i < rng.Intn(8); i++ {
-			s.food[rng.Intn(duelCells)] = true
+			s.food.add(rng.Intn(duelCells))
 		}
 		releases := s.releases()
-		ourDistance := search.referenceArrivals(s.snakes[0], &releases)
-		theirDistance := search.referenceArrivals(s.snakes[1], &releases)
-		want := duelScoreFromArrivals(s, &ourDistance, &theirDistance, 3, 2)
+		want := search.referenceControlledScore(s, &releases, 3, 2)
 		if got := duelEvaluatePacked(s, &releases, 3, 2); got != want {
 			t.Fatalf("position %d: packed score %d, original %d", n, got, want)
 		}
 	}
 }
 
-func (search duelSearch) referenceArrivals(snake duelSnake, releases *[duelCells]int) [duelCells]int {
-	// Distances are offset by one so zero means the cell is still unreachable.
-	var distance, queue [duelCells]int
-	head := snake.body[0]
-	queue[0], distance[head] = head, 1
-	count := 1
-	for front := 0; front < count; front++ {
-		cell := queue[front]
-		step := distance[cell]
-		if step > snake.health {
-			continue
+// Cell-by-cell reference implementation used to check the packed expansion.
+func (search duelSearch) referenceControlledScore(state duelState, releases *[duelCells]int, ourCount, theirCount int) int {
+	var frontier [2][]int
+	var visited [2][duelCells]bool
+	var territory, reach, foodDistance [2]int
+	for player, snake := range state.snakes {
+		head := snake.body[0]
+		frontier[player] = []int{head}
+		visited[player][head] = true
+		territory[player], reach[player] = 1, 1
+		if state.food.has(head) {
+			foodDistance[player] = 1
 		}
-		for _, next := range search.neighbors[cell] {
-			if next >= 0 && distance[next] == 0 && releases[next] <= step {
-				distance[next] = step + 1
-				queue[count] = next
-				count++
+	}
+	difference := len(state.snakes[0].body) - len(state.snakes[1].body)
+	for step := 1; len(frontier[0])+len(frontier[1]) > 0; step++ {
+		previously := visited
+		var claims [2][duelCells]bool
+		for player, cells := range frontier {
+			if step <= state.snakes[player].health {
+				for _, cell := range cells {
+					for _, next := range search.neighbors[cell] {
+						if next >= 0 && !visited[player][next] && releases[next] <= step {
+							visited[player][next] = true
+							reach[player]++
+							claims[player][next] = !previously[0][next] && !previously[1][next]
+						}
+					}
+				}
+			}
+			frontier[player] = cells[:0]
+		}
+		for cell := range duelCells {
+			both := claims[0][cell] && claims[1][cell]
+			if claims[0][cell] && (!both || difference > 0) {
+				frontier[0] = append(frontier[0], cell)
+				territory[0]++
+				if foodDistance[0] == 0 && state.food.has(cell) {
+					foodDistance[0] = step + 1
+				}
+			}
+			if claims[1][cell] && (!both || difference < 0) {
+				frontier[1] = append(frontier[1], cell)
+				territory[1]++
+				if foodDistance[1] == 0 && state.food.has(cell) {
+					foodDistance[1] = step + 1
+				}
 			}
 		}
 	}
-	return distance
+	return duelAreaScore(state, territory, reach, foodDistance, ourCount, theirCount)
 }

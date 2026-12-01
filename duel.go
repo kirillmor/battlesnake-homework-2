@@ -18,7 +18,7 @@ type duelSnake struct {
 
 type duelState struct {
 	snakes [2]duelSnake
-	food   [duelCells]bool
+	food   boardSquares
 }
 
 type duelSearch struct {
@@ -39,7 +39,11 @@ func chooseDuelMove(request moveRequest, position position, opponents opponentMa
 	}
 
 	state := duelState{}
-	copy(state.food[:], position.food)
+	for cell, food := range position.food {
+		if food {
+			state.food.add(cell)
+		}
+	}
 	for _, participant := range request.Board.Snakes {
 		index := 1
 		if participant.ID == request.You.ID {
@@ -107,7 +111,7 @@ func (search duelSearch) moves(state duelState, releases *[duelCells]int, player
 	for offset := range directions {
 		direction := (preferred + offset) % len(directions)
 		cell := neighbors[direction]
-		if cell < 0 || releases[cell] > 1 || (snake.health <= search.moveCost(cell) && !state.food[cell]) {
+		if cell < 0 || releases[cell] > 1 || (snake.health <= search.moveCost(cell) && !state.food.has(cell)) {
 			continue
 		}
 		options[count] = direction
@@ -122,7 +126,7 @@ func (search duelSearch) advance(state duelState, player, direction int, body []
 	length, health := len(snake.body), snake.health-search.moveCost(cell)
 	body[0] = cell
 	copy(body[1:length], snake.body[:length-1])
-	if state.food[cell] {
+	if state.food.has(cell) {
 		body[length] = body[length-1]
 		length++
 		health = 100
@@ -193,7 +197,8 @@ func (search duelSearch) reply(state duelState, ours, theirs duelSnake, depth, a
 		}
 	}
 	// Project only food already on the board. Future spawn positions are unknown.
-	state.food[ourHead], state.food[theirHead] = false, false
+	state.food.remove(ourHead)
+	state.food.remove(theirHead)
 	state.snakes = [2]duelSnake{ours, theirs}
 	score, _, complete := search.best(state, depth-1, 0, nil, alpha, beta)
 	return score, complete
@@ -226,7 +231,7 @@ func duelScoreFromArrivals(state duelState, ourDistance, theirDistance *[duelCel
 		}
 		if owner >= 0 {
 			territory[owner]++
-			if state.food[cell] {
+			if state.food.has(cell) {
 				distance := us
 				if owner == 1 {
 					distance = them
@@ -272,7 +277,7 @@ func (search duelSearch) moveCost(cell int) int {
 }
 
 // Track whether the shortest route can be paid for with the snake's health.
-func (search duelSearch) royaleArrivals(snake duelSnake, food *[duelCells]bool, releases *[duelCells]int) [duelCells]int {
+func (search duelSearch) royaleArrivals(snake duelSnake, food *boardSquares, releases *[duelCells]int) [duelCells]int {
 	var distance, health, queue [duelCells]int
 	head := snake.body[0]
 	queue[0], distance[head], health[head] = head, 1, snake.health
@@ -285,7 +290,7 @@ func (search duelSearch) royaleArrivals(snake duelSnake, food *[duelCells]bool, 
 				continue
 			}
 			remaining := health[cell] - search.moveCost(next)
-			if food[next] {
+			if food.has(next) {
 				remaining = 100
 			}
 			if remaining <= 0 {

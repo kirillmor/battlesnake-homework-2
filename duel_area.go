@@ -12,16 +12,16 @@ func (search duelSearch) evaluate(state duelState, releases *[duelCells]int, our
 func duelEvaluatePacked(state duelState, releases *[duelCells]int, ourCount, theirCount int) int {
 	// Group cells by the first turn when their last segment has vacated.
 	var opensAt [duelCells + duelMaxDepth + 2]boardSquares
-	var blocked, food boardSquares
-	for cell, turn := range releases {
-		if turn > 1 {
-			opensAt[turn].add(cell)
-			blocked.add(cell)
-		}
-		if state.food[cell] {
-			food.add(cell)
+	var blocked boardSquares
+	for _, snake := range state.snakes {
+		for i, cell := range snake.body {
+			if turn := len(snake.body) - i; turn > 1 && turn == releases[cell] {
+				opensAt[turn].add(cell)
+				blocked.add(cell)
+			}
 		}
 	}
+	food := state.food
 	available := duelBoard.without(blocked)
 	var front, visited [2]boardSquares
 	var territory, foodDistance [2]int
@@ -52,7 +52,9 @@ func duelEvaluatePacked(state duelState, releases *[duelCells]int, ourCount, the
 		if lengthDifference >= 0 {
 			theirArea = theirArea.without(front[0])
 		}
-		for player, area := range [2]boardSquares{ourArea, theirArea} {
+		// Routes into cells claimed by an opponent cannot extend past them.
+		front = [2]boardSquares{ourArea, theirArea}
+		for player, area := range front {
 			territory[player] += area.count()
 			if foodDistance[player] == 0 && !area.and(food).empty() {
 				foodDistance[player] = step + 1
